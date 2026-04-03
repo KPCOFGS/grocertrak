@@ -1,0 +1,22 @@
+# Data files (too large for git, users download separately)
+*.csv
+*.zip
+*.xlsx
+report.json
+results.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Paper (keep separate from public repo)
+paper/
+*.pdf
+
+# Analysis script (exploratory, not part of package)
+analysis.py
+
+# IDE
+.idea/
+.vscode/

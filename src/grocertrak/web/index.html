@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GrocerTrak - Food Desert Temporal Analysis</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<style>
+body { background: #f8fafc; font-family: system-ui, sans-serif; }
+.card { background: white; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); padding: 24px; }
+.stat-value { font-size: 2rem; font-weight: 700; }
+.stat-label { font-size: 0.85rem; color: #64748b; }
+</style>
+</head>
+<body class="p-6 max-w-7xl mx-auto">
+
+<h1 class="text-3xl font-bold mb-2">GrocerTrak</h1>
+<p class="text-gray-500 mb-6">Tracking grocery store availability across U.S. census tracts over time</p>
+
+<!-- Stats row -->
+<div id="stats" class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6"></div>
+
+<!-- Charts row 1 -->
+<div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+  <div class="card">
+    <h2 class="text-lg font-semibold mb-3">Grocery stores open nationally</h2>
+    <canvas id="chartYearly"></canvas>
+  </div>
+  <div class="card">
+    <h2 class="text-lg font-semibold mb-3">Openings vs closings per year</h2>
+    <canvas id="chartDynamics"></canvas>
+  </div>
+</div>
+
+<!-- Charts row 2 -->
+<div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+  <div class="card">
+    <h2 class="text-lg font-semibold mb-3">Tracts without grocery stores</h2>
+    <canvas id="chartDesert"></canvas>
+  </div>
+  <div class="card">
+    <h2 class="text-lg font-semibold mb-3">Tract transitions (2005 to 2022)</h2>
+    <canvas id="chartTransitions"></canvas>
+  </div>
+</div>
+
+<!-- Charts row 3 -->
+<div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+  <div class="card">
+    <h2 class="text-lg font-semibold mb-3">Food desert definitions compared</h2>
+    <canvas id="chartDefs"></canvas>
+  </div>
+  <div class="card">
+    <h2 class="text-lg font-semibold mb-3">Income disparity</h2>
+    <canvas id="chartIncome"></canvas>
+  </div>
+</div>
+
+<!-- State selector -->
+<div class="card mb-6">
+  <h2 class="text-lg font-semibold mb-3">State-level analysis</h2>
+  <div class="flex gap-3 mb-4">
+    <select id="stateSelect" class="border rounded px-3 py-2">
+      <option value="">Select a state...</option>
+    </select>
+    <button onclick="loadState()" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700">Analyze</button>
+  </div>
+  <canvas id="chartState"></canvas>
+</div>
+
+<script>
+const STATES = ['AL','AK','AZ','AR','CA','CO','CT','DE','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI','MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT','VT','VA','WA','WV','WI','WY','DC'];
+const sel = document.getElementById('stateSelect');
+STATES.forEach(s => { const o = document.createElement('option'); o.value = s; o.textContent = s; sel.appendChild(o); });
+
+let stateChart = null;
+
+async function init() {
+  const r = await fetch('/api/report').then(r => r.json());
+
+  // Stats
+  const t = r.transitions;
+  const statsEl = document.getElementById('stats');
+  const stats = [
+    { value: t.became_desert.toLocaleString(), label: 'Tracts became food deserts', color: 'text-red-600' },
+    { value: t.gained_stores.toLocaleString(), label: 'Tracts gained stores', color: 'text-green-600' },
+    { value: r.definitions ? (r.definitions.one_mile.toLocaleString()) : '—', label: 'USDA food desert tracts (1 mi)', color: 'text-orange-600' },
+    { value: r.yearly_counts[r.yearly_counts.length-1].stores.toLocaleString(), label: 'Grocery stores open (latest)', color: 'text-blue-600' },
+  ];
+  statsEl.innerHTML = stats.map(s => `
+    <div class="card text-center">
+      <div class="stat-value ${s.color}">${s.value}</div>
+      <div class="stat-label">${s.label}</div>
+    </div>`).join('');
+
+  // Yearly store count
+  new Chart(document.getElementById('chartYearly'), {
+    type: 'line',
+    data: {
+      labels: r.yearly_counts.map(d => d.year),
+      datasets: [{ label: 'Open grocery stores', data: r.yearly_counts.map(d => d.stores),
+        borderColor: '#3b82f6', backgroundColor: '#3b82f620', fill: true, tension: 0.3 }]
+    },
+    options: { responsive: true, plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: false } } }
+  });
+
+  // Openings vs closings
+  new Chart(document.getElementById('chartDynamics'), {
+    type: 'bar',
+    data: {
+      labels: r.dynamics.map(d => d.year),
+      datasets: [
+        { label: 'Opened', data: r.dynamics.map(d => d.opened), backgroundColor: '#22c55e' },
+        { label: 'Closed', data: r.dynamics.map(d => d.closed), backgroundColor: '#ef4444' },
+      ]
+    },
+    options: { responsive: true, scales: { x: { stacked: false }, y: { beginAtZero: true } } }
+  });
+
+  // Desert evolution
+  if (r.desert_evolution) {
+    new Chart(document.getElementById('chartDesert'), {
+      type: 'line',
+      data: {
+        labels: r.desert_evolution.map(d => d.year),
+        datasets: [
+          { label: 'Tracts without stores', data: r.desert_evolution.map(d => d.without),
+            borderColor: '#ef4444', backgroundColor: '#ef444420', fill: true, tension: 0.3 },
+          { label: 'Tracts with stores', data: r.desert_evolution.map(d => d.with_stores),
+            borderColor: '#22c55e', backgroundColor: '#22c55e20', fill: true, tension: 0.3 },
+        ]
+      },
+      options: { responsive: true, scales: { y: { beginAtZero: false } } }
+    });
+  }
+
+  // Transitions pie
+  new Chart(document.getElementById('chartTransitions'), {
+    type: 'doughnut',
+    data: {
+      labels: ['Became desert', 'Gained stores', 'Lost some', 'Gained more', 'Stable'],
+      datasets: [{ data: [t.became_desert, t.gained_stores, t.lost_some, t.gained_more, t.stable],
+        backgroundColor: ['#ef4444', '#22c55e', '#f97316', '#3b82f6', '#94a3b8'] }]
+    },
+    options: { responsive: true }
+  });
+
+  // Definitions comparison
+  if (r.definitions) {
+    const d = r.definitions;
+    new Chart(document.getElementById('chartDefs'), {
+      type: 'bar',
+      data: {
+        labels: ['>0.5 mile', '>1 mile', '>10 miles', '>20 miles', 'No vehicle'],
+        datasets: [{ label: 'Food desert tracts', data: [d.half_mile, d.one_mile, d.ten_mile, d.twenty_mile || 0, d.vehicle],
+          backgroundColor: ['#f97316', '#ef4444', '#8b5cf6', '#6366f1', '#0ea5e9'] }]
+      },
+      options: { responsive: true, indexAxis: 'y', plugins: { legend: { display: false } } }
+    });
+  }
+
+  // Income disparity
+  if (r.income_analysis) {
+    new Chart(document.getElementById('chartIncome'), {
+      type: 'bar',
+      data: {
+        labels: r.income_analysis.map(d => d.level),
+        datasets: [
+          { label: 'Became food desert', data: r.income_analysis.map(d => d.became_desert),
+            backgroundColor: '#ef4444' },
+          { label: 'Avg store change', data: r.income_analysis.map(d => d.avg_change),
+            backgroundColor: '#3b82f6' },
+        ]
+      },
+      options: { responsive: true }
+    });
+  }
+}
+
+async function loadState() {
+  const st = document.getElementById('stateSelect').value;
+  if (!st) return;
+  const data = await fetch(`/api/state/${st}`).then(r => r.json());
+  if (stateChart) stateChart.destroy();
+  stateChart = new Chart(document.getElementById('chartState'), {
+    type: 'line',
+    data: {
+      labels: data.map(d => d.year),
+      datasets: [{ label: `Grocery stores in ${st}`, data: data.map(d => d.stores),
+        borderColor: '#8b5cf6', backgroundColor: '#8b5cf620', fill: true, tension: 0.3 }]
+    },
+    options: { responsive: true, plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: false } } }
+  });
+}
+
+init();
+</script>
+</body>
+</html>
